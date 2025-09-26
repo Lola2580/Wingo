@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Wingo 1 Minute Predictor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+body,html{margin:0;padding:0;font-family:Arial, sans-serif;background:#111;color:#fff;height:100%;}
+h1{text-align:center;color:#0ff;}
+
+/* Login */
+#loginScreen{display:flex;align-items:center;justify-content:center;height:100%;background:linear-gradient(45deg,#ff0040,#00c0ff,#00ff6c);background-size:400% 400%;animation:gradient 10s ease infinite;}
+@keyframes gradient{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
+.login-box{background:rgba(0,0,0,0.6);padding:20px;border-radius:10px;text-align:center;}
+.login-box input{padding:10px;border:none;border-radius:5px;width:200px;}
+.login-box button{padding:10px 20px;border:none;border-radius:5px;background:#0ff;color:#000;font-weight:bold;cursor:pointer;margin-top:10px;}
+
+/* Main */
+#mainPage{display:none;padding:10px;}
+.box{background:#1e1e1e;padding:10px;border-radius:8px;margin-top:15px;}
+table{width:100%;border-collapse:collapse;}
+th,td{border:1px solid #444;padding:6px;text-align:center;}
+th{background:#333;}
+tr:nth-child(even){background:#222;}
+
+/* Timer */
+#timer{font-size:24px;font-weight:bold;margin-top:5px;text-align:center;}
+
+/* Predictor */
+.predictor-box{text-align:center;background:#222;padding:10px;margin-top:10px;border-radius:8px;}
+.predictor-big{color:red;font-weight:bold;}
+.predictor-small{color:lime;font-weight:bold;}
+.predictor-unclear{color:yellow;font-weight:bold;}
+
+/* Number Colors */
+.num-violet{color:violet;font-weight:bold;}
+.num-green{color:lime;font-weight:bold;}
+.num-red{color:red;font-weight:bold;}
+
+/* Search */
+.search-container{display:flex;margin:10px 0;gap:10px;}
+#searchInput{padding:8px;border:none;border-radius:5px;width:250px;background:#333;color:white;}
+#searchButton{padding:8px 15px;border:none;border-radius:5px;background:#0ff;color:#000;font-weight:bold;cursor:pointer;}
+#clearSearch{padding:8px 15px;border:none;border-radius:5px;background:#ff4444;color:white;font-weight:bold;cursor:pointer;}
+.search-info{color:#0ff;margin-top:5px;font-size:14px;}
+.highlight{background-color:yellow;color:black;font-weight:bold;}
+</style>
+</head>
+<body>
+
+<!-- Login -->
+<div id="loginScreen">
+  <div class="login-box">
+    <h2>Login</h2>
+    <input type="password" id="password" placeholder="Enter Password">
+    <br>
+    <button onclick="checkLogin()">Login</button>
+  </div>
+</div>
+
+<!-- Main Page -->
+<div id="mainPage">
+  <h1>Wingo 1 Minute Master Predictor</h1>
+  <div id="timer">--</div>
+
+  <div class="predictor-box">
+    <div>
+      Prediction: <span id="predictionText" class="predictor-unclear">--</span>
+      <audio id="beepSound" src="https://www.soundjay.com/button/beep-07.wav" preload="auto"></audio>
+      <label style="color:#0ff; margin-left:10px;">
+        <input type="checkbox" id="beepToggle" checked> Beep On/Off
+      </label>
+    </div>
+  </div>
+
+  <div class="box">
+    <h2>Live Results</h2>
+    <table>
+      <thead><tr><th>Period</th><th>Number</th><th>Big/Small</th></tr></thead>
+      <tbody id="liveResults"></tbody>
+    </table>
+  </div>
+
+  <div class="box">
+    <h2>Excel Data 
+      <button onclick="downloadExcel()">⬇ Download</button> 
+      <input type="file" id="uploadExcel" accept=".xlsx">
+    </h2>
+    
+    <!-- Search Container -->
+    <div class="search-container">
+      <input type="text" id="searchInput" placeholder="Search by sequence or next numbers...">
+      <button id="searchButton" onclick="performSearch()">🔍 Search</button>
+      <button id="clearSearch" onclick="clearSearch()">Clear</button>
+    </div>
+    <div id="searchInfo" class="search-info"></div>
+    
+    <table>
+      <thead><tr><th>Sequence</th><th>Next</th></tr></thead>
+      <tbody id="predictionResults"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const API_URL = "https://draw.ar-lottery01.com/WinGo/WinGo_1M/GetHistoryIssuePage.json";
+let predictions = [];
+let liveResults = [];
+let searchActive = false;
+let searchResults = [];
+
+/* Load saved predictions from localStorage */
+const savedData = localStorage.getItem("predictions");
+if(savedData){
+  predictions = JSON.parse(savedData);
+}
+
+/* Login */
+function checkLogin(){
+  if(document.getElementById("password").value==="2580"){
+    document.getElementById("loginScreen").style.display="none";
+    document.getElementById("mainPage").style.display="block";
+    updatePredictionTable();
+    fetchData();
+    setInterval(fetchData,2000);
+    startTimer();
+    
+    // Add Enter key support for search
+    document.getElementById("searchInput").addEventListener("keypress", function(event) {
+      if (event.key === "Enter") {
+        performSearch();
+      }
+    });
+  } else alert("Wrong password!");
+}
+
+/* Reverse Local Seconds Timer */
+function startTimer(){
+  function updateTimer(){
+    const now = new Date();
+    let s = now.getSeconds();
+    let reverse = 59 - s;
+    reverse = reverse < 10 ? "0"+reverse : reverse;
+    document.getElementById("timer").textContent = "Timer: " + reverse;
+  }
+  setInterval(updateTimer,1000);
+  updateTimer();
+}
+
+/* Fetch Data */
+async function fetchData(){
+  try{
+    const res=await fetch(API_URL+"?ts="+Date.now());
+    const data=await res.json();
+    if(!data.data||!data.data.list) return;
+    const results=data.data.list.map(r=>({
+      period:r.issueNumber,
+      digit:r.number,
+      bigSmall:parseInt(r.number)>=5?"Big":"Small"
+    }));
+    const latest=results.slice(0,10);
+    if(!liveResults.length||liveResults[0].period!==latest[0].period){
+      liveResults=latest;
+      updateLiveTable();
+      addPrediction(results);
+      updatePredictor(results);
+    }
+  }catch(e){console.error("API error",e);}
+}
+
+/* Number Color */
+function numColor(n){
+  n=parseInt(n);
+  if(n===0||n===5) return "num-violet";
+  if([1,3,7,9].includes(n)) return "num-green";
+  if([2,4,6,8].includes(n)) return "num-red";
+  return "";
+}
+
+/* Update Live Table */
+function updateLiveTable(){
+  const tbody=document.getElementById("liveResults");
+  tbody.innerHTML="";
+  liveResults.forEach(r=>{
+    const tr=document.createElement("tr");
+    tr.innerHTML=`<td>${r.period}</td>
+    <td class="${numColor(r.digit)}">${r.digit}</td>
+    <td>${r.bigSmall}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+/* Save predictions to localStorage */
+function saveData(){
+  localStorage.setItem("predictions", JSON.stringify(predictions));
+}
+
+/* Add Prediction */
+function addPrediction(results){
+  if(results.length<6) return;
+  const seq=results.slice(1,6).map(r=>r.digit).join('');
+  const next=results[0].digit;
+  let found=predictions.find(p=>p.seq===seq);
+  if(found){
+    if(!found.next.includes(next)) found.next.push(next);
+  }else{
+    predictions.unshift({seq:seq,next:[next]});
+  }
+  updatePredictionTable();
+  saveData();
+}
+
+/* Update Prediction Table */
+function updatePredictionTable(data = null){
+  const tbody=document.getElementById("predictionResults");
+  tbody.innerHTML="";
+  
+  const displayData = data || predictions.slice(0,50);
+  
+  displayData.forEach(p=>{
+    const tr=document.createElement("tr");
+    tr.innerHTML=`<td>${p.seq}</td><td>${p.next.join(',')}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+/* Search Functionality */
+function performSearch(){
+  const searchTerm = document.getElementById("searchInput").value.trim();
+  
+  if(!searchTerm) {
+    clearSearch();
+    return;
+  }
+  
+  searchResults = predictions.filter(p => 
+    p.seq.includes(searchTerm) || 
+    p.next.some(num => num.includes(searchTerm))
+  );
+  
+  if(searchResults.length > 0) {
+    searchActive = true;
+    updatePredictionTable(searchResults);
+    document.getElementById("searchInfo").textContent = `Found ${searchResults.length} matches for "${searchTerm}"`;
+  } else {
+    document.getElementById("searchInfo").textContent = `No matches found for "${searchTerm}"`;
+    updatePredictionTable([]);
+  }
+}
+
+function clearSearch(){
+  searchActive = false;
+  searchResults = [];
+  document.getElementById("searchInput").value = "";
+  document.getElementById("searchInfo").textContent = "";
+  updatePredictionTable();
+}
+
+/* Update Predictor: show latest 5-digit sequence or No Trade */
+function updatePredictor(results){
+  if(results.length < 6){
+      document.getElementById("predictionText").textContent = "No trade";
+      document.getElementById("predictionText").className = "predictor-unclear";
+      return;
+  }
+  const seq = results.slice(0,5).map(r=>r.digit).join('');
+  const found = predictions.find(p=>p.seq===seq);
+  if(found && found.next.length){
+      const pred = found.next.join(',');
+      const cls = parseInt(found.next[0]) >=5 ? "predictor-big" : "predictor-small";
+      document.getElementById("predictionText").textContent = pred;
+      document.getElementById("predictionText").className = cls;
+
+      // Play beep if toggle is ON
+      if(document.getElementById("beepToggle").checked){
+          document.getElementById("beepSound").play();
+      }
+  } else {
+      document.getElementById("predictionText").textContent = "No trade";
+      document.getElementById("predictionText").className = "predictor-unclear";
+  }
+}
+
+/* Excel Upload/Download */
+document.getElementById("uploadExcel").addEventListener("change",handleFile,false);
+function handleFile(e){
+  const file=e.target.files[0];if(!file)return;
+  const reader=new FileReader();
+  reader.onload=function(evt){
+    const data=new Uint8Array(evt.target.result);
+    const workbook=XLSX.read(data,{type:"array"});
+    const sheet=workbook.Sheets[workbook.SheetNames[0]];
+    const rows=XLSX.utils.sheet_to_json(sheet,{header:1});
+    predictions=rows.slice(1).map(r=>({seq:String(r[0]),next:String(r[1]).split(',')}));
+    updatePredictionTable();
+    saveData();
+  };
+  reader.readAsArrayBuffer(file);
+}
+function downloadExcel(){
+  const ws=XLSX.utils.json_to_sheet(predictions.map(p=>({Sequence:p.seq,Next:p.next.join(',')})));
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"Predictions");
+  XLSX.writeFile(wb,"predictions.xlsx");
+}
+</script>
+</body>
+</html>
